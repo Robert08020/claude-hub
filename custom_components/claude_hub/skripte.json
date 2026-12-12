@@ -4,9 +4,9 @@
     {
       "id": "ugreen_nas",
       "name": "Ugreen NAS",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "zweck": "Liest Zustand, Speicher, Temperatur und Laufzeit des Ugreen-NAS (nur lesend)",
-      "ordner": "ugreen_nas",
+      "ordner": "Ugreen_NAS (eigenes Repo ugreen-nas)",
       "standorte": ["zuhause"]
     }
   ]

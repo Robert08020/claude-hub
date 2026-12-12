@@ -1,7 +1,7 @@
 {
   "domain": "claude_hub",
   "name": "Claude Hub",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "config_flow": true,
   "documentation": "https://github.com/Robert08020/claude-hub",
   "issue_tracker": "https://github.com/Robert08020/claude-hub/issues",
