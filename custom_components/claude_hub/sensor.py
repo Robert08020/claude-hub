@@ -11,21 +11,31 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import CONF_STANDORT, DOMAIN, STANDORT_ALLE, STANDORTE
+from .ugreen_sensor import async_setup_ugreen
 
 _LOGGER = logging.getLogger(__name__)
 SKRIPTE_DATEI = Path(__file__).parent / "skripte.json"
+# Private Skriptliste: liegt nur auf dem HAOS (/config), nie im Repo
+PRIVATE_DATEI = "claude_hub_skripte.json"
 
 
-def _lade_skripte() -> list[dict]:
-    """skripte.json lesen (nur lesen, nichts ausführen)."""
+def _lade_datei(pfad: Path) -> list[dict]:
+    """Eine Skriptliste lesen (nur lesen, nichts ausführen). Fehlende Datei = leer."""
+    if not pfad.exists():
+        return []
     try:
-        with open(SKRIPTE_DATEI, encoding="utf-8") as f:
+        with open(pfad, encoding="utf-8") as f:
             daten = json.load(f)
     except (OSError, ValueError) as err:
-        _LOGGER.warning("skripte.json nicht lesbar: %s", err)
+        _LOGGER.warning("%s nicht lesbar: %s", pfad.name, err)
         return []
     liste = daten.get("skripte", []) if isinstance(daten, dict) else []
     return [s for s in liste if isinstance(s, dict) and s.get("id")]
+
+
+def _lade_skripte(privat: Path) -> list[dict]:
+    """Öffentliche Liste (im Repo) plus private Liste (nur auf dem HAOS in /config)."""
+    return _lade_datei(SKRIPTE_DATEI) + _lade_datei(privat)
 
 
 def _standort(entry: ConfigEntry) -> str:
@@ -58,11 +68,15 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     standort = _standort(entry)
-    skripte = await hass.async_add_executor_job(_lade_skripte)
+    privat = Path(hass.config.path(PRIVATE_DATEI))
+    skripte = await hass.async_add_executor_job(_lade_skripte, privat)
     skripte = [s for s in skripte if _passt(s, standort)]
     entities: list[SensorEntity] = [HubUebersicht(entry, skripte)]
     entities += [SkriptSensor(entry, s) for s in skripte]
     async_add_entities(entities)
+    coord = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if coord is not None:  # Ugreen-NAS ist eingerichtet (nur Standort Zuhause)
+        async_setup_ugreen(hass, entry, coord, async_add_entities)
 
 
 class HubUebersicht(SensorEntity):

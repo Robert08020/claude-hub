@@ -1,13 +1,4 @@
 {
-  "_hinweis": "standorte: \"alle\" oder Liste aus zuhause, garten, streumen. Fehlt das Feld, gilt \"alle\".",
-  "skripte": [
-    {
-      "id": "ugreen_nas",
-      "name": "Ugreen NAS",
-      "version": "0.5.1",
-      "zweck": "Liest Zustand, Speicher, Temperatur und Laufzeit des Ugreen-NAS (nur lesend)",
-      "ordner": "Ugreen_NAS (eigenes Repo ugreen-nas)",
-      "standorte": ["zuhause"]
-    }
-  ]
+  "_hinweis": "Öffentliche Liste (Repo), bewusst leer. Eigene Skripte stehen privat auf dem HAOS in /config/claude_hub_skripte.json. Felder: id, name, version, zweck, ordner, standorte (\"alle\" oder Liste aus zuhause, garten, streumen).",
+  "skripte": []
 }
