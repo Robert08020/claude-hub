@@ -6,6 +6,9 @@ Schema: `HAUPT.NEU.FIX` (z. B. 0.2.1)
 - **HAUPT** (erste Zahl): Umbau, bei dem man die Integration neu einrichten muss.
 - Bis alles fertig und stabil läuft: 0.x. Danach 1.0.0.
 
+## 0.6.1 (2026-12-12)
+- Fix: Rückfall-Übersetzung `translations/en.json` (gleiche deutschen Texte), damit Feldnamen und Beschreibungen im Konfigurieren-Dialog erscheinen.
+
 ## 0.6.0 (2026-12-12)
 - Neu: Eintrag **Claude Hub** in der Seitenleiste (nur Administratoren). Zeigt Version, Update-Status (über den HACS-Update-Eintrag, mit Knopf *Update installieren* und *Jetzt neu starten*), das Ugreen-NAS (Status, CPU, RAM, Temperaturen, Speicher) und alle Skripte mit Version und Zweck. Knopf *Einstellungen* öffnet die Hub-Konfiguration.
 - Hinweis: Der Hub startet weiterhin keine Skripte.
