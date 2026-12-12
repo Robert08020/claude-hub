@@ -1,0 +1,18 @@
+# Geheimnisse nie hochladen
+config*.geheim*
+*.geheim.*
+secrets*
+*.key
+*.pem
+.env
+
+# Nur lokal, nicht öffentlich (private Notizen und eigene Ugreen-Integration)
+CLAUDE.md
+pruefung/
+ugreen_nas/
+
+# Sonstiges
+__pycache__/
+*.pyc
+.vscode/
+Thumbs.db

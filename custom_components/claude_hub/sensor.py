@@ -1,0 +1,95 @@
+"""Sensoren: ein Sensor pro Skript (Zustand = Version) plus eine Übersicht."""
+
+import json
+import logging
+from pathlib import Path
+
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from .const import CONF_STANDORT, DOMAIN, STANDORT_ALLE, STANDORTE
+
+_LOGGER = logging.getLogger(__name__)
+SKRIPTE_DATEI = Path(__file__).parent / "skripte.json"
+
+
+def _lade_skripte() -> list[dict]:
+    """skripte.json lesen (nur lesen, nichts ausführen)."""
+    try:
+        with open(SKRIPTE_DATEI, encoding="utf-8") as f:
+            daten = json.load(f)
+    except (OSError, ValueError) as err:
+        _LOGGER.warning("skripte.json nicht lesbar: %s", err)
+        return []
+    liste = daten.get("skripte", []) if isinstance(daten, dict) else []
+    return [s for s in liste if isinstance(s, dict) and s.get("id")]
+
+
+def _standort(entry: ConfigEntry) -> str:
+    """Standort dieser Instanz (ältere Einträge ohne Angabe = alle)."""
+    wert = entry.data.get(CONF_STANDORT, STANDORT_ALLE)
+    return wert if wert in STANDORTE else STANDORT_ALLE
+
+
+def _passt(skript: dict, standort: str) -> bool:
+    """Gehört das Skript zu diesem Standort? Fehlendes Feld oder "alle" = überall."""
+    if standort == STANDORT_ALLE:
+        return True
+    ziel = skript.get("standorte", STANDORT_ALLE)
+    if ziel == STANDORT_ALLE:
+        return True
+    if isinstance(ziel, list):
+        return STANDORT_ALLE in ziel or standort in ziel
+    return False
+
+
+def _geraet(entry: ConfigEntry) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry.entry_id)},
+        name=f"Claude Hub – {STANDORTE[_standort(entry)]}",
+        manufacturer="Eigenbau",
+    )
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    standort = _standort(entry)
+    skripte = await hass.async_add_executor_job(_lade_skripte)
+    skripte = [s for s in skripte if _passt(s, standort)]
+    entities: list[SensorEntity] = [HubUebersicht(entry, skripte)]
+    entities += [SkriptSensor(entry, s) for s in skripte]
+    async_add_entities(entities)
+
+
+class HubUebersicht(SensorEntity):
+    _attr_has_entity_name = True
+    _attr_name = "Skripte"
+    _attr_icon = "mdi:script-text-outline"
+
+    def __init__(self, entry: ConfigEntry, skripte: list[dict]) -> None:
+        self._attr_unique_id = f"{DOMAIN}_uebersicht"
+        self._attr_device_info = _geraet(entry)
+        self._attr_native_value = len(skripte)
+        self._attr_extra_state_attributes = {
+            "standort": STANDORTE[_standort(entry)],
+            "skripte": [str(s.get("name", s["id"])) for s in skripte],
+        }
+
+
+class SkriptSensor(SensorEntity):
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:script-text"
+
+    def __init__(self, entry: ConfigEntry, skript: dict) -> None:
+        self._attr_unique_id = f"{DOMAIN}_{skript['id']}"
+        self._attr_name = str(skript.get("name", skript["id"]))
+        self._attr_device_info = _geraet(entry)
+        self._attr_native_value = str(skript.get("version", "unbekannt"))
+        self._attr_extra_state_attributes = {
+            "zweck": str(skript.get("zweck", "")),
+            "ordner": str(skript.get("ordner", "")),
+        }

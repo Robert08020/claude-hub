@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Claude Hub",
+        "description": "Für welchen Standort ist dieser Home Assistant? Es werden nur die Skripte dieses Standorts angezeigt.",
+        "data": {
+          "standort": "Standort"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Claude Hub ist schon eingerichtet."
+    }
+  }
+}
