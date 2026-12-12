@@ -52,10 +52,13 @@ def _first(d, keys):
     return None
 
 
-def _storage(data):
-    """(belegt, gesamt) in Bytes. Bevorzugt Volumes, sonst Pools."""
+def _storage(data, nur=None):
+    """(belegt, gesamt) in Bytes. Bevorzugt Volumes, sonst Pools. nur = Index eines einzelnen Pools."""
     used = total = 0.0
-    for p in data.get("pools", []):
+    pools = data.get("pools", [])
+    if nur is not None:
+        pools = [pools[nur]]
+    for p in pools:
         pairs = [(_first(v, USED_KEYS), _first(v, TOTAL_KEYS)) for v in (p.get("volumes") or [])]
         if not pairs or any(u is None or not t for u, t in pairs):
             pairs = [(_first(p, USED_KEYS), _first(p, TOTAL_KEYS))]
@@ -76,6 +79,16 @@ def _pct(data):
     return round(u / t * 100, 1) if t else None
 
 
+def _pool_gb(data, i, idx):
+    v = _storage(data, i)[idx]
+    return round(v / GB, 1) if v is not None else None
+
+
+def _pool_pct(data, i):
+    u, t = _storage(data, i)
+    return round(u / t * 100, 1) if t else None
+
+
 def async_setup_ugreen(hass, entry, coord, add):
     """NAS-Sensoren und Geräte-Karte anlegen."""
     T = SensorDeviceClass.TEMPERATURE
@@ -92,12 +105,25 @@ def async_setup_ugreen(hass, entry, coord, add):
         Sens(coord, entry, "ver", "UGOS-Version", None, None, lambda d: d["info"].get("common", {}).get("system_version")),
     ])
     known = set()
+    known_pools = set()
 
     def add_disks():
         # Plattensensoren anlegen, sobald das NAS Daten liefert (auch wenn es beim HA-Start aus war)
         if not coord.data:
             return
         new = []
+        for i, p in enumerate(coord.data.get("pools", [])):
+            if i not in known_pools:
+                known_pools.add(i)
+                n = p.get("name") or p.get("label") or f"Speicherpool {i+1}"
+                new += [
+                    Sens(coord, entry, f"pool{i}_pct", f"{n} belegt Prozent", "%", None,
+                         lambda d, i=i: _pool_pct(d, i)),
+                    Sens(coord, entry, f"pool{i}_used", f"{n} belegt", "GB", None,
+                         lambda d, i=i: _pool_gb(d, i, 0)),
+                    Sens(coord, entry, f"pool{i}_total", f"{n} gesamt", "GB", None,
+                         lambda d, i=i: _pool_gb(d, i, 1)),
+                ]
         for i, k in enumerate(coord.data.get("disks", [])):
             if i not in known:
                 known.add(i)

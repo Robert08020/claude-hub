@@ -22,6 +22,8 @@ from .const import (
     STANDORT_ZUHAUSE,
 )
 from .portal import PortalSender, ws_registrieren
+from .skripte_update import SkriptManager
+from .skripte_update import ws_registrieren as skripte_ws_registrieren
 from .ugreen import UgreenClient, UgreenCoordinator
 
 PLATFORMS = ["sensor"]
@@ -58,6 +60,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await sender.async_laden()
         store["portal"] = sender
         sender.async_neu_starten()
+    skripte_ws_registrieren(hass)
+    if "skripte" not in store:
+        mgr = SkriptManager(hass)
+        await mgr.async_laden()
+        store["skripte"] = mgr
+        mgr.async_neu_starten()
+        if mgr.cfg["repo"]:
+            hass.async_create_task(mgr.async_pruefen())
     d = entry.data
     if d.get(CONF_STANDORT) == STANDORT_ZUHAUSE and d.get(CONF_HOST):
         client = UgreenClient(
@@ -89,4 +99,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         sender = daten.pop("portal", None)
         if sender is not None:
             sender.async_stoppen()
+        mgr = daten.pop("skripte", None)
+        if mgr is not None:
+            mgr.async_stoppen()
     return ok

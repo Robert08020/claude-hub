@@ -69,6 +69,20 @@ class ClaudeHubPanel extends HTMLElement {
         stTotal: this._fmt(nasMap.st_total, "GB"),
         ugos: this._fmt(nasMap.ver),
         modul: this._fmt(nasMap.intver),
+        pools: Object.keys(nasMap)
+          .filter((k) => /^pool\d+_pct$/.test(k))
+          .sort()
+          .map((k) => {
+            const n = k.replace("_pct", "");
+            return {
+              name: (this._hass.states[nasMap[k]]?.attributes?.friendly_name || k)
+                .replace(/^.*?Ugreen\s+/i, "")
+                .replace(/\s+belegt Prozent$/i, ""),
+              pct: this._fmt(nasMap[k], "%"),
+              von: `${this._fmt(nasMap[n + "_used"], "GB")} von ${this._fmt(nasMap[n + "_total"], "GB")}`,
+              w: Math.max(0, Math.min(100, parseFloat(this._state(nasMap[k])?.state) || 0)),
+            };
+          }),
         platten: Object.keys(nasMap)
           .filter((k) => /^disk\d+_t$/.test(k))
           .sort()
@@ -149,8 +163,14 @@ class ClaudeHubPanel extends HTMLElement {
             <div>Laufzeit</div><div>${m.nas.runtime}</div>
             <div>UGOS-Version</div><div>${m.nas.ugos}</div>
             <div>Ugreen-Modul</div><div>${m.nas.modul}</div>
-            ${m.nas.platten.map((p) => `<div>${esc(p.name)}</div><div>${p.wert}</div>`).join("")}
+            ${m.nas.platten.length ? `<div>Platten</div><div>${m.nas.platten.map((p, i) => `${i + 1} – ${p.wert}`).join(" / ")}</div>` : ""}
           </div>
+          ${m.nas.pools
+            .map(
+              (p) => `<div class="sub">${esc(p.name)}: ${p.pct} (${p.von})</div>
+                <div class="bar"><i style="width:${p.w}%"></i></div>`
+            )
+            .join("")}
           <div class="btns"><button data-act="settings">NAS einstellen</button></div>
         </div>`
       : "";
@@ -181,6 +201,8 @@ class ClaudeHubPanel extends HTMLElement {
         .btns { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
         input[type=text], input[type=password], textarea { width:100%; box-sizing:border-box; margin:4px 0 10px; padding:8px; border-radius:8px; border:1px solid var(--divider-color); background:var(--secondary-background-color); color:var(--primary-text-color); font:inherit; font-size:14px; }
         label { font-size:13px; color:var(--secondary-text-color); }
+        .bar { height:8px; border-radius:4px; background:var(--divider-color); overflow:hidden; margin:2px 0 10px; }
+        .bar i { display:block; height:100%; background:var(--primary-color); }
         .row { display:flex; gap:8px; }
         .row input { flex:1; }
         button, .btn { cursor:pointer; border:1px solid var(--divider-color); background:transparent; color:var(--primary-text-color); padding:8px 14px; border-radius:8px; font-size:14px; text-decoration:none; }
@@ -198,13 +220,86 @@ class ClaudeHubPanel extends HTMLElement {
             ${m.msg ? `<div class="msg">${esc(m.msg)} <button data-act="restart">Jetzt neu starten</button></div>` : ""}
             <div class="btns"><button data-act="settings">Einstellungen</button></div>
           </div>
+          <div id="appslot"></div>
           <div id="portalslot"></div>
           ${nasHtml}
           ${skriptHtml}
         </div>
         ${!m.nas && !m.skripte.length ? `<div class="sub" style="margin-top:16px">Noch keine Skripte. Eigene Skripte stehen in /config/claude_hub_skripte.json, das NAS trägst du unter „Einstellungen“ ein (nur Standort Zuhause).</div>` : ""}
       </div>`;
+    this.shadowRoot.getElementById("appslot").appendChild(this._appsEl());
     this.shadowRoot.getElementById("portalslot").appendChild(this._portalEl());
+  }
+
+  // ---- Apps (Skripte aus dem eigenen Repo claude_hub_apps einzeln aktualisieren) ----
+  _appsEl() {
+    if (this._aEl) return this._aEl;
+    const el = document.createElement("div");
+    el.className = "card";
+    el.innerHTML = `
+      <div class="ct"><span>Apps</span><span class="pill" id="a-pill">…</span></div>
+      <div class="sub">Eigene Skripte einzeln aus deinem Repo aktualisieren, ohne den Hub zu ändern.</div>
+      <label>Repo (Name/Repo, z. B. dein-name/claude_hub_apps)</label>
+      <input type="text" id="a-repo" placeholder="name/claude_hub_apps" autocomplete="off">
+      <label>Branch</label>
+      <input type="text" id="a-branch" placeholder="main" autocomplete="off">
+      <label>GitHub-Token (nur bei privatem Repo)</label>
+      <input type="password" id="a-token" autocomplete="new-password">
+      <div class="btns">
+        <button class="pri" id="a-save">Speichern</button>
+        <button id="a-check">Jetzt prüfen</button>
+      </div>
+      <div class="msg" id="a-msg" style="display:none"></div>
+      <div id="a-list"></div>`;
+    const q = (id) => el.querySelector(id);
+    q("#a-save").addEventListener("click", () => this._appsRuf("claude_hub/skripte_set", {
+      repo: q("#a-repo").value, branch: q("#a-branch").value, token: q("#a-token").value,
+    }));
+    q("#a-check").addEventListener("click", () => this._appsRuf("claude_hub/skripte_pruefen", {}));
+    q("#a-list").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-app]");
+      if (b) this._appsRuf(b.dataset.app === "zurueck" ? "claude_hub/skripte_zurueck" : "claude_hub/skripte_install", { id: b.dataset.id });
+    });
+    this._aEl = el;
+    this._appsRuf("claude_hub/skripte_get", {});
+    return el;
+  }
+
+  async _appsRuf(typ, extra) {
+    const q = (id) => this._aEl.querySelector(id);
+    const msg = (t, bad) => {
+      const m = q("#a-msg");
+      m.style.display = t ? "block" : "none";
+      m.textContent = t || "";
+      m.style.background = bad ? "#c62828" : "";
+      m.style.color = bad ? "#fff" : "";
+    };
+    try {
+      const d = await this._hass.callWS({ type: typ, ...extra });
+      if (document.activeElement !== q("#a-repo")) q("#a-repo").value = d.repo || "";
+      q("#a-branch").value = d.branch || "main";
+      q("#a-token").value = "";
+      q("#a-token").placeholder = d.token_gesetzt ? "gespeichert – leer lassen zum Behalten" : "";
+      const pill = q("#a-pill");
+      const offen = d.skripte.filter((s) => s.status !== "aktuell").length;
+      pill.className = "pill " + (d.fehler ? "bad" : offen ? "" : d.repo ? "ok" : "");
+      pill.textContent = !d.repo ? "nicht eingerichtet" : d.fehler ? "Fehler" : offen ? offen + " verfügbar" : "aktuell";
+      msg(d.fehler || (d.geprueft ? "Geprüft: " + new Date(d.geprueft).toLocaleString("de-DE") : ""), !!d.fehler);
+      q("#a-list").innerHTML = d.skripte
+        .map(
+          (s) => `<div style="border-top:1px solid var(--divider-color);margin-top:12px;padding-top:10px">
+            <div class="ct"><span>${esc(s.name)}</span><span class="pill ${s.status === "aktuell" ? "ok" : ""}">${esc(s.installiert || "nicht installiert")}${s.status === "update" ? " → " + esc(s.verfuegbar) : s.status === "neu" ? " (" + esc(s.verfuegbar) + ")" : ""}</span></div>
+            <div class="sub">${esc(s.zweck)}</div>
+            <div class="sub">Ziel: /config/${esc(s.ziel)}/</div>
+            <div class="btns">
+              ${s.status !== "aktuell" ? `<button class="pri" data-app="install" data-id="${esc(s.id)}">${s.status === "neu" ? "Installieren" : "Aktualisieren"}</button>` : ""}
+              ${s.zurueck ? `<button data-app="zurueck" data-id="${esc(s.id)}">Zurückrollen</button>` : ""}
+            </div></div>`
+        )
+        .join("");
+    } catch (e) {
+      msg(e.message || "Fehlgeschlagen", true);
+    }
   }
 
   // ---- Portal-Formular: eigenes, dauerhaftes Element (wird bei Neuzeichnen nicht geleert) ----

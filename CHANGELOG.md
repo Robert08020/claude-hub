@@ -6,6 +6,15 @@ Schema: `HAUPT.NEU.FIX` (z. B. 0.2.1)
 - **HAUPT** (erste Zahl): Umbau, bei dem man die Integration neu einrichten muss.
 - Bis alles fertig und stabil läuft: 0.x. Danach 1.0.0.
 
+## 0.8.0 (2026-12-12)
+- Neu: **Apps-Updates.** Neue Karte "Apps" im Panel: Eigene Skripte werden einzeln aus einem eigenen GitHub-Repo (`claude_hub_apps`, auch privat) installiert, aktualisiert und zurückgerollt, ohne die Integration zu ändern und ohne HA-Neustart. Repo, Branch und Token stehen nur auf dem HAOS.
+- Sicherheit: Es werden nur Dateien aus der `manifest.json` des Repos geladen, nur in feste Ordner (`/config/pyscript`, `/config/python_scripts`, `/config/claude_hub/skripte`), nur .py/.yaml/.yml/.json bis 512 KB, optional mit Prüfsumme. Vor dem Überschreiben wird eine Sicherung (.bak) angelegt. Nach einem pyscript-Update wird pyscript neu geladen.
+- Prüfung auf neue Versionen alle 6 Stunden und auf Knopfdruck.
+
+## 0.7.1 (2026-12-12)
+- Neu: Ugreen-NAS zeigt die Festplattennutzung je Speicherpool: Sensoren "<Pool> belegt Prozent", "<Pool> belegt" und "<Pool> gesamt" (GB). Im Panel mit Füllbalken in der NAS-Karte. Die Gesamtwerte (Speicher belegt/gesamt/Prozent) bleiben unverändert.
+- Geändert: Im Panel stehen die Plattentemperaturen in einer Zeile ("Platten: 1 – 44 °C / 2 – 41 °C / 3 – 38 °C").
+
 ## 0.7.0 (2026-12-12)
 - Neu: **Portal-Anbindung** mit Formular im Panel (Karte "Portal"): Portal-Adresse (https), API-Key und Liste der Sensoren werden direkt eingegeben und nur auf dem Home Assistant gespeichert (`.storage/claude_hub_portal`), nichts davon im Repo.
 - Neu: Der Hub sendet die gewählten Sensoren bei jeder Änderung und alle 5 Minuten (Werte plus Zustandswechsel mit Uhrzeit, bei Ausfall des Portals wird nachgesendet) und holt Befehle des Portals ab. Befehle werden nur für Sensoren aus der eigenen Liste ausgeführt.
