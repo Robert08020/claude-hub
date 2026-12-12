@@ -75,6 +75,9 @@ class SkriptManager:
 
     async def async_einstellen(self, repo: str, branch: str, token: str) -> None:
         repo, branch = repo.strip(), (branch.strip() or "main")
+        # Auch die ganze GitHub-Adresse akzeptieren (https://github.com/name/repo[.git])
+        repo = re.sub(r"^https?://(www\.)?github\.com/", "", repo, flags=re.I).strip("/")
+        repo = repo[:-4] if repo.lower().endswith(".git") else repo
         if repo and not REPO_RE.match(repo):
             raise ValueError("Repo bitte als Name/Repo eintragen.")
         if not BRANCH_RE.match(branch) or ".." in branch:

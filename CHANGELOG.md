@@ -6,6 +6,9 @@ Schema: `HAUPT.NEU.FIX` (z. B. 0.2.1)
 - **HAUPT** (erste Zahl): Umbau, bei dem man die Integration neu einrichten muss.
 - Bis alles fertig und stabil läuft: 0.x. Danach 1.0.0.
 
+## 0.9.1 (2026-12-12)
+- Fix: In der Karte "Apps" wird auch die ganze GitHub-Adresse (`https://github.com/name/repo`) als Repo akzeptiert und automatisch auf `name/repo` gekürzt.
+
 ## 0.9.0 (2026-12-12)
 - Umbau: **Der Hub ist nur noch die Hülle.** Ugreen NAS und Portal sind keine eingebauten Teile mehr, sondern Apps im eigenen (privaten) Repo `claude_hub_apps`. Im öffentlichen Hub-Repo steht nichts Eigenes mehr.
 - Neu: **App-Lader.** Apps liegen in `/config/claude_hub/apps/<id>/` (Python-Paket mit `async_start`/`async_stop`, optional `panel.js` für eine Karte im Panel). Sie hängen ihre Sensoren über den Hub an, Geräte und Entity-IDs bleiben dabei gleich.
