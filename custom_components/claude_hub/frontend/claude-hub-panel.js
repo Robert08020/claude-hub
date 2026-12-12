@@ -1,0 +1,205 @@
+/* Claude Hub – Seitenleisten-Panel (nur Anzeige; Update über den HACS-Update-Eintrag) */
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+class ClaudeHubPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._ids = null;
+    this._loading = false;
+    this._msg = "";
+    this._sig = "";
+    this.shadowRoot.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-act]");
+      if (b) this._aktion(b.dataset.act, b.dataset.id);
+    });
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._ids && !this._loading) this._ladeIds();
+    this._render();
+  }
+  set narrow(v) { this._narrow = v; this._sig = ""; this._render(); }
+  set panel(_v) {}
+  set route(_v) {}
+
+  async _ladeIds() {
+    this._loading = true;
+    try {
+      const liste = await this._hass.callWS({ type: "config/entity_registry/list" });
+      this._ids = liste.filter((e) => e.platform === "claude_hub");
+    } catch (_e) {
+      this._ids = [];
+    }
+    this._loading = false;
+    this._render();
+  }
+
+  _state(id) {
+    const s = id ? this._hass.states[id] : null;
+    return !s || ["unavailable", "unknown"].includes(s.state) ? null : s;
+  }
+  _fmt(id, unit) {
+    const s = this._state(id);
+    return s ? `${esc(s.state)}${unit ? " " + unit : ""}` : "–";
+  }
+
+  _model() {
+    const ids = this._ids || [];
+    const ov = ids.find((e) => e.unique_id === "claude_hub_uebersicht");
+    const ovs = ov ? this._hass.states[ov.entity_id] : null;
+    const a = (ovs && ovs.attributes) || {};
+    const nasMap = {};
+    for (const e of ids) {
+      const i = e.unique_id.indexOf("_ugreen_");
+      if (i >= 0) nasMap[e.unique_id.slice(i + 8)] = e.entity_id;
+    }
+    let nas = null;
+    if (Object.keys(nasMap).length) {
+      nas = {
+        status: this._state(nasMap.status)?.state || "unbekannt",
+        cpu: this._fmt(nasMap.cpu, "%"),
+        ram: this._fmt(nasMap.ram, "%"),
+        cpuT: this._fmt(nasMap.cpu_t, "°C"),
+        runtime: this._fmt(nasMap.runtime, "h"),
+        stPct: this._fmt(nasMap.st_pct, "%"),
+        stUsed: this._fmt(nasMap.st_used, "GB"),
+        stTotal: this._fmt(nasMap.st_total, "GB"),
+        ugos: this._fmt(nasMap.ver),
+        modul: this._fmt(nasMap.intver),
+        platten: Object.keys(nasMap)
+          .filter((k) => /^disk\d+_t$/.test(k))
+          .sort()
+          .map((k) => ({
+            name: (this._hass.states[nasMap[k]]?.attributes?.friendly_name || k).replace(/^Ugreen\s*/, ""),
+            wert: this._fmt(nasMap[k], "°C"),
+          })),
+      };
+    }
+    const upd = Object.values(this._hass.states).find(
+      (s) =>
+        s.entity_id.startsWith("update.") &&
+        (String(s.attributes.release_url || "").includes("claude-hub") || s.attributes.title === "Claude Hub")
+    );
+    return {
+      version: a.version || "?",
+      standort: a.standort || "?",
+      skripte: Array.isArray(a.skripte_details) ? a.skripte_details : [],
+      nas,
+      update: upd
+        ? {
+            id: upd.entity_id,
+            state: upd.state,
+            installed: upd.attributes.installed_version,
+            latest: upd.attributes.latest_version,
+            url: upd.attributes.release_url,
+            busy: !!upd.attributes.in_progress,
+          }
+        : null,
+      msg: this._msg,
+    };
+  }
+
+  _aktion(akt, id) {
+    if (akt === "update" && id) {
+      this._hass.callService("update", "install", { entity_id: id });
+      this._msg = "Update gestartet. Danach Home Assistant neu starten.";
+    } else if (akt === "restart") {
+      if (confirm("Home Assistant jetzt neu starten?")) this._hass.callService("homeassistant", "restart");
+      return;
+    } else if (akt === "settings") {
+      history.pushState(null, "", "/config/integrations/integration/claude_hub");
+      window.dispatchEvent(new CustomEvent("location-changed"));
+      return;
+    }
+    this._sig = "";
+    this._render();
+  }
+
+  _render() {
+    if (!this._hass) return;
+    const m = this._model();
+    const sig = JSON.stringify(m) + this._narrow;
+    if (sig === this._sig) return;
+    this._sig = sig;
+
+    const upd = m.update;
+    const verfuegbar = upd && upd.state === "on";
+    const updHtml = !upd
+      ? `<div class="sub">Update-Prüfung über HACS nicht gefunden. Ist der Hub über HACS installiert?</div>`
+      : verfuegbar
+      ? `<div><b>Update verfügbar:</b> ${esc(upd.installed)} → <b>${esc(upd.latest)}</b></div>
+         <div class="btns">
+           <button class="pri" data-act="update" data-id="${esc(upd.id)}" ${upd.busy ? "disabled" : ""}>${upd.busy ? "Wird installiert …" : "Update installieren"}</button>
+           ${upd.url ? `<a class="btn" href="${esc(upd.url)}" target="_blank" rel="noopener">Release-Notes</a>` : ""}
+         </div>`
+      : `<div>Aktuell (Version ${esc(upd.installed)}).</div>`;
+
+    const nasHtml = m.nas
+      ? `<div class="card">
+          <div class="ct"><span>Ugreen NAS</span><span class="pill ${m.nas.status === "online" ? "ok" : "bad"}">${esc(m.nas.status)}</span></div>
+          <div class="sub">Eingebaut im Hub · nur Standort Zuhause · nur lesend</div>
+          <div class="grid2">
+            <div>CPU</div><div>${m.nas.cpu}</div>
+            <div>RAM</div><div>${m.nas.ram}</div>
+            <div>CPU-Temperatur</div><div>${m.nas.cpuT}</div>
+            <div>Speicher belegt</div><div>${m.nas.stPct} (${m.nas.stUsed} von ${m.nas.stTotal})</div>
+            <div>Laufzeit</div><div>${m.nas.runtime}</div>
+            <div>UGOS-Version</div><div>${m.nas.ugos}</div>
+            <div>Ugreen-Modul</div><div>${m.nas.modul}</div>
+            ${m.nas.platten.map((p) => `<div>${esc(p.name)}</div><div>${p.wert}</div>`).join("")}
+          </div>
+          <div class="btns"><button data-act="settings">NAS einstellen</button></div>
+        </div>`
+      : "";
+
+    const skriptHtml = m.skripte
+      .map(
+        (s) => `<div class="card">
+          <div class="ct"><span>${esc(s.name || s.id)}</span><span class="pill">${esc(s.version || "?")}</span></div>
+          <div class="sub">${esc(s.zweck || "")}</div>
+          <div class="sub">Standorte: ${esc(Array.isArray(s.standorte) ? s.standorte.join(", ") : s.standorte || "alle")}</div>
+        </div>`
+      )
+      .join("");
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display:block; padding:16px; box-sizing:border-box; color:var(--primary-text-color); background:var(--primary-background-color); min-height:100%; font-family:var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
+        h1 { margin:0 0 4px; font-size:26px; font-weight:500; }
+        .sub { color:var(--secondary-text-color); font-size:13px; margin:4px 0; }
+        .wrap { max-width:1100px; margin:0 auto; }
+        .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(${this._narrow ? "260px" : "340px"},1fr)); gap:16px; margin-top:16px; }
+        .card { background:var(--card-background-color); border-radius:12px; padding:16px; box-shadow:var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.3)); }
+        .ct { display:flex; justify-content:space-between; align-items:center; font-size:18px; font-weight:500; gap:8px; }
+        .pill { font-size:12px; padding:2px 10px; border-radius:12px; background:var(--divider-color); color:var(--primary-text-color); }
+        .pill.ok { background:#2e7d32; color:#fff; } .pill.bad { background:#c62828; color:#fff; }
+        .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin:10px 0; font-size:14px; }
+        .grid2 > div:nth-child(odd) { color:var(--secondary-text-color); }
+        .btns { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+        button, .btn { cursor:pointer; border:1px solid var(--divider-color); background:transparent; color:var(--primary-text-color); padding:8px 14px; border-radius:8px; font-size:14px; text-decoration:none; }
+        button.pri { background:var(--primary-color); color:var(--text-primary-color,#fff); border-color:var(--primary-color); }
+        button:disabled { opacity:.5; cursor:default; }
+        .msg { margin-top:8px; padding:8px 12px; border-radius:8px; background:var(--divider-color); font-size:14px; }
+      </style>
+      <div class="wrap">
+        <h1>Claude Hub – ${esc(m.standort)}</h1>
+        <div class="sub">Version ${esc(m.version)} · nur Anzeige, startet keine Skripte</div>
+        <div class="cards">
+          <div class="card">
+            <div class="ct"><span>Hub-Update</span></div>
+            ${updHtml}
+            ${m.msg ? `<div class="msg">${esc(m.msg)} <button data-act="restart">Jetzt neu starten</button></div>` : ""}
+            <div class="btns"><button data-act="settings">Einstellungen</button></div>
+          </div>
+          ${nasHtml}
+          ${skriptHtml}
+        </div>
+        ${!m.nas && !m.skripte.length ? `<div class="sub" style="margin-top:16px">Noch keine Skripte. Eigene Skripte stehen in /config/claude_hub_skripte.json, das NAS trägst du unter „Einstellungen“ ein (nur Standort Zuhause).</div>` : ""}
+      </div>`;
+  }
+}
+
+customElements.define("claude-hub-panel", ClaudeHubPanel);

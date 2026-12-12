@@ -26,5 +26,26 @@
     "abort": {
       "already_configured": "Claude Hub ist schon eingerichtet."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Ugreen NAS (nur Zuhause)",
+        "description": "IP-Adresse leer lassen = NAS entfernen. Passwort leer lassen = bisheriges behalten. Die Daten werden nur in Home Assistant gespeichert. {error}",
+        "data": {
+          "host": "IP-Adresse",
+          "port": "Port (meist 9443)",
+          "username": "NAS-Benutzer",
+          "password": "Passwort"
+        }
+      }
+    },
+    "error": {
+      "auth": "Benutzer oder Passwort falsch",
+      "cannot_connect": "NAS nicht erreichbar oder Login-Fehler: {error}"
+    },
+    "abort": {
+      "kein_nas": "Das NAS gibt es nur beim Standort Zuhause."
+    }
   }
 }

@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.loader import async_get_integration
 
 from .const import CONF_STANDORT, DOMAIN, STANDORT_ALLE, STANDORTE
 from .ugreen_sensor import async_setup_ugreen
@@ -71,7 +72,8 @@ async def async_setup_entry(
     privat = Path(hass.config.path(PRIVATE_DATEI))
     skripte = await hass.async_add_executor_job(_lade_skripte, privat)
     skripte = [s for s in skripte if _passt(s, standort)]
-    entities: list[SensorEntity] = [HubUebersicht(entry, skripte)]
+    integration = await async_get_integration(hass, DOMAIN)
+    entities: list[SensorEntity] = [HubUebersicht(entry, skripte, str(integration.version))]
     entities += [SkriptSensor(entry, s) for s in skripte]
     async_add_entities(entities)
     coord = hass.data.get(DOMAIN, {}).get(entry.entry_id)
@@ -84,13 +86,24 @@ class HubUebersicht(SensorEntity):
     _attr_name = "Skripte"
     _attr_icon = "mdi:script-text-outline"
 
-    def __init__(self, entry: ConfigEntry, skripte: list[dict]) -> None:
+    def __init__(self, entry: ConfigEntry, skripte: list[dict], version: str) -> None:
         self._attr_unique_id = f"{DOMAIN}_uebersicht"
         self._attr_device_info = _geraet(entry)
         self._attr_native_value = len(skripte)
         self._attr_extra_state_attributes = {
             "standort": STANDORTE[_standort(entry)],
+            "version": version,
             "skripte": [str(s.get("name", s["id"])) for s in skripte],
+            "skripte_details": [
+                {
+                    "id": str(s["id"]),
+                    "name": str(s.get("name", s["id"])),
+                    "version": str(s.get("version", "")),
+                    "zweck": str(s.get("zweck", "")),
+                    "standorte": s.get("standorte", "alle"),
+                }
+                for s in skripte
+            ],
         }
 
 
