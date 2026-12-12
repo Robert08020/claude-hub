@@ -1,6 +1,7 @@
-/* Claude Hub – Seitenleisten-Panel (nur Anzeige; Update über den HACS-Update-Eintrag) */
+/* Claude Hub – Seitenleisten-Panel: Hub-Update, App-Verwaltung und die Oberflächen der installierten Apps */
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const APPS_URL = "/claude_hub_apps_static";
 
 class ClaudeHubPanel extends HTMLElement {
   constructor() {
@@ -10,6 +11,8 @@ class ClaudeHubPanel extends HTMLElement {
     this._loading = false;
     this._msg = "";
     this._sig = "";
+    this._apps = [];        // [{id, el, mod}]
+    this._appsLoaded = false;
     this.shadowRoot.addEventListener("click", (e) => {
       const b = e.target.closest("[data-act]");
       if (b) this._aktion(b.dataset.act, b.dataset.id);
@@ -20,6 +23,8 @@ class ClaudeHubPanel extends HTMLElement {
     this._hass = hass;
     if (!this._ids && !this._loading) this._ladeIds();
     this._render();
+    if (!this._appsLoaded) this._appsLaden();
+    else this._appsUpdate();
   }
   set narrow(v) { this._narrow = v; this._sig = ""; this._render(); }
   set panel(_v) {}
@@ -41,57 +46,12 @@ class ClaudeHubPanel extends HTMLElement {
     const s = id ? this._hass.states[id] : null;
     return !s || ["unavailable", "unknown"].includes(s.state) ? null : s;
   }
-  _fmt(id, unit) {
-    const s = this._state(id);
-    return s ? `${esc(s.state)}${unit ? " " + unit : ""}` : "–";
-  }
 
   _model() {
     const ids = this._ids || [];
     const ov = ids.find((e) => e.unique_id === "claude_hub_uebersicht");
     const ovs = ov ? this._hass.states[ov.entity_id] : null;
     const a = (ovs && ovs.attributes) || {};
-    const nasMap = {};
-    for (const e of ids) {
-      const i = e.unique_id.indexOf("_ugreen_");
-      if (i >= 0) nasMap[e.unique_id.slice(i + 8)] = e.entity_id;
-    }
-    let nas = null;
-    if (Object.keys(nasMap).length) {
-      nas = {
-        status: this._state(nasMap.status)?.state || "unbekannt",
-        cpu: this._fmt(nasMap.cpu, "%"),
-        ram: this._fmt(nasMap.ram, "%"),
-        cpuT: this._fmt(nasMap.cpu_t, "°C"),
-        runtime: this._fmt(nasMap.runtime, "h"),
-        stPct: this._fmt(nasMap.st_pct, "%"),
-        stUsed: this._fmt(nasMap.st_used, "GB"),
-        stTotal: this._fmt(nasMap.st_total, "GB"),
-        ugos: this._fmt(nasMap.ver),
-        modul: this._fmt(nasMap.intver),
-        pools: Object.keys(nasMap)
-          .filter((k) => /^pool\d+_pct$/.test(k))
-          .sort()
-          .map((k) => {
-            const n = k.replace("_pct", "");
-            return {
-              name: (this._hass.states[nasMap[k]]?.attributes?.friendly_name || k)
-                .replace(/^.*?Ugreen\s+/i, "")
-                .replace(/\s+belegt Prozent$/i, ""),
-              pct: this._fmt(nasMap[k], "%"),
-              von: `${this._fmt(nasMap[n + "_used"], "GB")} von ${this._fmt(nasMap[n + "_total"], "GB")}`,
-              w: Math.max(0, Math.min(100, parseFloat(this._state(nasMap[k])?.state) || 0)),
-            };
-          }),
-        platten: Object.keys(nasMap)
-          .filter((k) => /^disk\d+_t$/.test(k))
-          .sort()
-          .map((k) => ({
-            name: (this._hass.states[nasMap[k]]?.attributes?.friendly_name || k).replace(/^.*?Ugreen\s+/i, ""),
-            wert: this._fmt(nasMap[k], "°C"),
-          })),
-      };
-    }
     const upd = Object.values(this._hass.states).find(
       (s) =>
         s.entity_id.startsWith("update.") &&
@@ -101,7 +61,6 @@ class ClaudeHubPanel extends HTMLElement {
       version: a.version || "?",
       standort: a.standort || "?",
       skripte: Array.isArray(a.skripte_details) ? a.skripte_details : [],
-      nas,
       update: upd
         ? {
             id: upd.entity_id,
@@ -151,30 +110,6 @@ class ClaudeHubPanel extends HTMLElement {
          </div>`
       : `<div>Aktuell (Version ${esc(upd.installed)}).</div>`;
 
-    const nasHtml = m.nas
-      ? `<div class="card">
-          <div class="ct"><span>Ugreen NAS</span><span class="pill ${m.nas.status === "online" ? "ok" : "bad"}">${esc(m.nas.status)}</span></div>
-          <div class="sub">Eingebaut im Hub · nur Standort Zuhause · nur lesend</div>
-          <div class="grid2">
-            <div>CPU</div><div>${m.nas.cpu}</div>
-            <div>RAM</div><div>${m.nas.ram}</div>
-            <div>CPU-Temperatur</div><div>${m.nas.cpuT}</div>
-            <div>Speicher belegt</div><div>${m.nas.stPct} (${m.nas.stUsed} von ${m.nas.stTotal})</div>
-            <div>Laufzeit</div><div>${m.nas.runtime}</div>
-            <div>UGOS-Version</div><div>${m.nas.ugos}</div>
-            <div>Ugreen-Modul</div><div>${m.nas.modul}</div>
-            ${m.nas.platten.length ? `<div>Platten</div><div>${m.nas.platten.map((p, i) => `${i + 1} – ${p.wert}`).join(" / ")}</div>` : ""}
-          </div>
-          ${m.nas.pools
-            .map(
-              (p) => `<div class="sub">${esc(p.name)}: ${p.pct} (${p.von})</div>
-                <div class="bar"><i style="width:${p.w}%"></i></div>`
-            )
-            .join("")}
-          <div class="btns"><button data-act="settings">NAS einstellen</button></div>
-        </div>`
-      : "";
-
     const skriptHtml = m.skripte
       .map(
         (s) => `<div class="card">
@@ -212,7 +147,7 @@ class ClaudeHubPanel extends HTMLElement {
       </style>
       <div class="wrap">
         <h1>Claude Hub – ${esc(m.standort)}</h1>
-        <div class="sub">Version ${esc(m.version)} · nur Anzeige, startet keine Skripte</div>
+        <div class="sub">Version ${esc(m.version)} · Verwaltung für deine eigenen Apps</div>
         <div class="cards">
           <div class="card">
             <div class="ct"><span>Hub-Update</span></div>
@@ -221,24 +156,69 @@ class ClaudeHubPanel extends HTMLElement {
             <div class="btns"><button data-act="settings">Einstellungen</button></div>
           </div>
           <div id="appslot"></div>
-          <div id="portalslot"></div>
-          ${nasHtml}
+          <div id="appcards" style="display:contents"></div>
           ${skriptHtml}
         </div>
-        ${!m.nas && !m.skripte.length ? `<div class="sub" style="margin-top:16px">Noch keine Skripte. Eigene Skripte stehen in /config/claude_hub_skripte.json, das NAS trägst du unter „Einstellungen“ ein (nur Standort Zuhause).</div>` : ""}
       </div>`;
     this.shadowRoot.getElementById("appslot").appendChild(this._appsEl());
-    this.shadowRoot.getElementById("portalslot").appendChild(this._portalEl());
+    const box = this.shadowRoot.getElementById("appcards");
+    for (const a of this._apps) box.appendChild(a.el);
   }
 
-  // ---- Apps (Skripte aus dem eigenen Repo claude_hub_apps einzeln aktualisieren) ----
+  // ---- Apps: installierte Apps mit eigener Oberfläche einbinden --------------------------
+  _ctx(el) {
+    return { hass: this._hass, esc, callWS: (m) => this._hass.callWS(m), el };
+  }
+
+  async _appsLaden(neu) {
+    if (!this._hass || this._appsBusy) return;
+    this._appsBusy = true;
+    try {
+      const liste = await this._hass.callWS({ type: "claude_hub/apps_liste" });
+      this._apps = [];
+      for (const a of liste) {
+        const el = document.createElement("div");
+        el.className = "card";
+        const eintrag = { id: a.id, el, mod: null };
+        this._apps.push(eintrag);
+        if (a.fehler) {
+          el.innerHTML = `<div class="ct"><span>${esc(a.id)}</span><span class="pill bad">Fehler</span></div><div class="sub">${esc(a.fehler)}</div>`;
+        } else if (a.ui) {
+          try {
+            eintrag.mod = await import(`${APPS_URL}/${encodeURIComponent(a.id)}/panel.js?v=${a.v}`);
+            eintrag.mod.mount(el, this._ctx(el));
+          } catch (e) {
+            el.innerHTML = `<div class="ct"><span>${esc(a.id)}</span><span class="pill bad">Oberfläche</span></div><div class="sub">${esc(e.message || e)}</div>`;
+          }
+        } else {
+          el.innerHTML = `<div class="ct"><span>${esc(a.id)}</span><span class="pill ok">läuft</span></div><div class="sub">App ohne Oberfläche</div>`;
+        }
+      }
+      this._appsLoaded = true;
+      this._sig = "";
+      this._render();
+    } catch (_e) {
+      /* Hub lädt noch: beim nächsten hass-Update erneut versuchen */
+    }
+    this._appsBusy = false;
+  }
+
+  _appsUpdate() {
+    for (const a of this._apps) {
+      try {
+        if (a.mod && a.mod.update) a.mod.update(this._ctx(a.el), a.el);
+      } catch (_e) { /* eine App darf das Panel nicht stören */ }
+    }
+  }
+
+  // ---- Apps-Verwaltung (Skripte und Apps aus dem eigenen Repo claude_hub_apps) ----
   _appsEl() {
     if (this._aEl) return this._aEl;
     const el = document.createElement("div");
     el.className = "card";
     el.innerHTML = `
       <div class="ct"><span>Apps</span><span class="pill" id="a-pill">…</span></div>
-      <div class="sub">Eigene Skripte einzeln aus deinem Repo aktualisieren, ohne den Hub zu ändern.</div>
+      <div class="sub">Eigene Apps und Skripte einzeln aus deinem Repo aktualisieren, ohne den Hub zu ändern.</div>
       <label>Repo (Name/Repo, z. B. dein-name/claude_hub_apps)</label>
       <input type="text" id="a-repo" placeholder="name/claude_hub_apps" autocomplete="off">
       <label>Branch</label>
@@ -258,14 +238,14 @@ class ClaudeHubPanel extends HTMLElement {
     q("#a-check").addEventListener("click", () => this._appsRuf("claude_hub/skripte_pruefen", {}));
     q("#a-list").addEventListener("click", (e) => {
       const b = e.target.closest("[data-app]");
-      if (b) this._appsRuf(b.dataset.app === "zurueck" ? "claude_hub/skripte_zurueck" : "claude_hub/skripte_install", { id: b.dataset.id });
+      if (b) this._appsRuf(b.dataset.app === "zurueck" ? "claude_hub/skripte_zurueck" : "claude_hub/skripte_install", { id: b.dataset.id }, true);
     });
     this._aEl = el;
     this._appsRuf("claude_hub/skripte_get", {});
     return el;
   }
 
-  async _appsRuf(typ, extra) {
+  async _appsRuf(typ, extra, codeAenderung) {
     const q = (id) => this._aEl.querySelector(id);
     const msg = (t, bad) => {
       const m = q("#a-msg");
@@ -297,109 +277,14 @@ class ClaudeHubPanel extends HTMLElement {
             </div></div>`
         )
         .join("");
+      if (codeAenderung) {
+        msg("Gespeichert. Der Hub lädt neu, die Oberfläche der App erscheint gleich.");
+        this._appsLoaded = false;
+        this._appsBusy = false;
+        setTimeout(() => this._appsLaden(true), 5000);
+      }
     } catch (e) {
       msg(e.message || "Fehlgeschlagen", true);
-    }
-  }
-
-  // ---- Portal-Formular: eigenes, dauerhaftes Element (wird bei Neuzeichnen nicht geleert) ----
-  _portalEl() {
-    if (this._pEl) return this._pEl;
-    const el = document.createElement("div");
-    el.className = "card";
-    el.innerHTML = `
-      <div class="ct"><span>Portal</span><span class="pill" id="p-pill">…</span></div>
-      <div class="sub">Sendet die gewählten Sensoren an dein Portal und führt dessen Befehle nur für diese Sensoren aus. Alles bleibt auf diesem Home Assistant gespeichert.</div>
-      <label>Portal-Adresse (https://…)</label>
-      <input type="text" id="p-url" placeholder="https://portal.example.de" autocomplete="off">
-      <label>API-Key</label>
-      <input type="password" id="p-key" placeholder="" autocomplete="new-password">
-      <label>Sensoren (eine Entity-ID pro Zeile)</label>
-      <textarea id="p-ents" rows="6" spellcheck="false"></textarea>
-      <div class="row">
-        <input type="text" id="p-add" list="p-list" placeholder="Sensor suchen und hinzufügen" autocomplete="off">
-        <button id="p-addbtn">Hinzufügen</button>
-      </div>
-      <datalist id="p-list"></datalist>
-      <label><input type="checkbox" id="p-aktiv"> Senden aktiv</label>
-      <div class="btns">
-        <button class="pri" id="p-save">Speichern</button>
-        <button id="p-send">Jetzt senden</button>
-      </div>
-      <div class="msg" id="p-msg" style="display:none"></div>`;
-    const q = (id) => el.querySelector(id);
-    q("#p-addbtn").addEventListener("click", () => {
-      const v = q("#p-add").value.trim();
-      const t = q("#p-ents");
-      if (v && !t.value.split(/\s+/).includes(v)) t.value = (t.value.trim() + "\n" + v).trim();
-      q("#p-add").value = "";
-    });
-    q("#p-save").addEventListener("click", () => this._portalSpeichern());
-    q("#p-send").addEventListener("click", () => this._portalSenden());
-    this._pEl = el;
-    this._portalLaden();
-    return el;
-  }
-
-  _portalMsg(text, bad) {
-    const m = this._pEl.querySelector("#p-msg");
-    m.style.display = text ? "block" : "none";
-    m.textContent = text || "";
-    m.style.background = bad ? "#c62828" : "";
-    m.style.color = bad ? "#fff" : "";
-  }
-
-  _portalZeigen(d) {
-    const q = (id) => this._pEl.querySelector(id);
-    if (!d) return;
-    q("#p-url").value = d.url || "";
-    q("#p-key").value = "";
-    q("#p-key").placeholder = d.key_gesetzt ? "gespeichert – leer lassen zum Behalten" : "API-Key eintragen";
-    q("#p-ents").value = (d.entities || []).join("\n");
-    q("#p-aktiv").checked = !!d.aktiv;
-    const pill = q("#p-pill");
-    pill.className = "pill " + (!d.aktiv ? "" : d.fehler ? "bad" : d.letzte_ok ? "ok" : "");
-    pill.textContent = !d.aktiv ? "aus" : d.fehler ? "Fehler" : d.letzte_ok ? "ok" : "wartet";
-    const teile = [];
-    if (d.letzte_ok) teile.push("Letzte Übertragung: " + new Date(d.letzte_ok).toLocaleString("de-DE"));
-    if (d.fehler) teile.push("Fehler: " + d.fehler);
-    if (d.befehle) teile.push(d.befehle + " Befehl(e) ausgeführt");
-    this._portalMsg(teile.join(" · "), !!d.fehler);
-  }
-
-  async _portalLaden() {
-    try {
-      const ids = Object.keys(this._hass.states);
-      const dl = this._pEl.querySelector("#p-list");
-      dl.innerHTML = ids.sort().map((i) => `<option value="${esc(i)}"></option>`).join("");
-      this._portalZeigen(await this._hass.callWS({ type: "claude_hub/portal_get" }));
-    } catch (_e) {
-      this._portalMsg("Portal-Funktion nicht erreichbar. Nach dem Update Home Assistant neu starten.", true);
-    }
-  }
-
-  async _portalSpeichern() {
-    const q = (id) => this._pEl.querySelector(id);
-    try {
-      const d = await this._hass.callWS({
-        type: "claude_hub/portal_set",
-        url: q("#p-url").value,
-        api_key: q("#p-key").value,
-        entities: q("#p-ents").value.split(/\s+/).filter(Boolean),
-        aktiv: q("#p-aktiv").checked,
-      });
-      this._portalZeigen(d);
-    } catch (e) {
-      this._portalMsg(e.message || "Speichern fehlgeschlagen", true);
-    }
-  }
-
-  async _portalSenden() {
-    this._portalMsg("Sende …");
-    try {
-      this._portalZeigen(await this._hass.callWS({ type: "claude_hub/portal_send" }));
-    } catch (e) {
-      this._portalMsg(e.message || "Senden fehlgeschlagen", true);
     }
   }
 }

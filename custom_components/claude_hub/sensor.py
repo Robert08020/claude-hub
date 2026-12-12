@@ -12,7 +12,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.loader import async_get_integration
 
 from .const import CONF_STANDORT, DOMAIN, STANDORT_ALLE, STANDORTE
-from .ugreen_sensor import async_setup_ugreen
 
 _LOGGER = logging.getLogger(__name__)
 SKRIPTE_DATEI = Path(__file__).parent / "skripte.json"
@@ -76,9 +75,8 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [HubUebersicht(entry, skripte, str(integration.version))]
     entities += [SkriptSensor(entry, s) for s in skripte]
     async_add_entities(entities)
-    coord = hass.data.get(DOMAIN, {}).get(entry.entry_id)
-    if coord is not None:  # Ugreen-NAS ist eingerichtet (nur Standort Zuhause)
-        async_setup_ugreen(hass, entry, coord, async_add_entities)
+    # Apps (z. B. Ugreen, Portal) hängen ihre Sensoren über diese Funktion an
+    hass.data.setdefault(DOMAIN, {})["add_sensor"] = async_add_entities
 
 
 class HubUebersicht(SensorEntity):

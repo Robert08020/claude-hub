@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import re
+import shutil
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -39,6 +40,9 @@ ZIELE = {
     "skripte": "claude_hub/skripte",
 }
 ENDUNGEN = {".py", ".yaml", ".yml", ".json"}
+# Module (Apps mit mehreren Dateien, z. B. Ugreen, Portal): landen in /config/claude_hub/apps/<id>/
+APPS_ORDNER = "claude_hub/apps"
+MODUL_ENDUNGEN = {".py", ".js", ".json"}
 NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 ID_RE = re.compile(r"^[a-z0-9_]{1,40}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -57,6 +61,7 @@ class SkriptManager:
         self.geprueft: str | None = None
         self._unsub = None
         self._busy = False
+        self.entry_id = ""  # für das Neuladen des Hubs nach einem Modul-Update
 
     # ---- Speicher ---------------------------------------------------------
     async def async_laden(self) -> None:
@@ -146,6 +151,11 @@ class SkriptManager:
         for e in roh if isinstance(roh, list) else []:
             if not isinstance(e, dict):
                 continue
+            if e.get("typ") == "modul":
+                m = SkriptManager._modul(e)
+                if m:
+                    sauber.append(m)
+                continue
             datei = str(e.get("datei", ""))
             name = Path(datei).name
             if (
@@ -170,7 +180,39 @@ class SkriptManager:
             )
         return sauber
 
+    @staticmethod
+    def _modul(e: dict) -> dict | None:
+        """Eintrag für eine App mit mehreren Dateien prüfen (sonst None)."""
+        ordner = str(e.get("ordner", "")).strip("/")
+        dateien = e.get("dateien")
+        if (
+            not ID_RE.match(str(e.get("id", "")))
+            or not PFAD_RE.match(ordner)
+            or ".." in ordner
+            or not isinstance(dateien, list)
+            or "__init__.py" not in dateien
+            or len(dateien) > 30
+            or any(
+                not isinstance(n, str) or not NAME_RE.match(n) or Path(n).suffix.lower() not in MODUL_ENDUNGEN
+                for n in dateien
+            )
+        ):
+            return None
+        return {
+            "typ": "modul",
+            "id": str(e["id"]),
+            "name": str(e.get("name", e["id"]))[:80],
+            "version": str(e.get("version", ""))[:20],
+            "zweck": str(e.get("zweck", ""))[:200],
+            "ordner": ordner,
+            "dateien": list(dateien),
+            "ziel": "modul",
+            "sha256": "",
+        }
+
     def _ziel_pfad(self, e: dict) -> Path:
+        if e.get("typ") == "modul":
+            return Path(self.hass.config.path(APPS_ORDNER)) / e["id"]
         return Path(self.hass.config.path(ZIELE[e["ziel"]])) / Path(e["datei"]).name
 
     # ---- Installieren / Zurückrollen -------------------------------------
@@ -178,11 +220,15 @@ class SkriptManager:
         e = next((x for x in self.liste if x["id"] == sid), None)
         if e is None:
             raise ValueError("Skript nicht in der Liste. Erst prüfen.")
-        daten = await self._holen(e["datei"])
-        if e["sha256"] and hashlib.sha256(daten).hexdigest() != e["sha256"]:
-            raise ValueError("Prüfsumme stimmt nicht. Nichts installiert.")
         ziel = self._ziel_pfad(e)
-        await self.hass.async_add_executor_job(_schreiben, ziel, daten)
+        if e.get("typ") == "modul":
+            dateien = {n: await self._holen(f"{e['ordner']}/{n}") for n in e["dateien"]}
+            await self.hass.async_add_executor_job(_modul_schreiben, ziel, dateien)
+        else:
+            daten = await self._holen(e["datei"])
+            if e["sha256"] and hashlib.sha256(daten).hexdigest() != e["sha256"]:
+                raise ValueError("Prüfsumme stimmt nicht. Nichts installiert.")
+            await self.hass.async_add_executor_job(_schreiben, ziel, daten)
         alt = self.installiert.get(sid, {})
         self.installiert[sid] = {
             "version": e["version"],
@@ -197,7 +243,8 @@ class SkriptManager:
         if e is None or sid not in self.installiert:
             raise ValueError("Nichts zum Zurückrollen.")
         ziel = self._ziel_pfad(e)
-        if not await self.hass.async_add_executor_job(_zuruecknehmen, ziel):
+        zurueck = _modul_zurueck if e.get("typ") == "modul" else _zuruecknehmen
+        if not await self.hass.async_add_executor_job(zurueck, ziel):
             raise ValueError("Keine Sicherung vorhanden.")
         self.installiert[sid] = {"version": self.installiert[sid].get("vorher"), "vorher": None,
                                  "zeit": dt_util.now().isoformat(timespec="seconds")}
@@ -205,6 +252,11 @@ class SkriptManager:
         await self._pyscript_neu_laden(e)
 
     async def _pyscript_neu_laden(self, e: dict) -> None:
+        if e.get("typ") == "modul":
+            # App-Code hat sich geändert: Hub neu laden (kein HA-Neustart nötig)
+            if self.entry_id:
+                self.hass.async_create_task(self.hass.config_entries.async_reload(self.entry_id))
+            return
         if e["ziel"] == "pyscript" and self.hass.services.has_service("pyscript", "reload"):
             await self.hass.services.async_call("pyscript", "reload", {}, blocking=False)
 
@@ -223,7 +275,8 @@ class SkriptManager:
                     "verfuegbar": e["version"],
                     "installiert": iv,
                     "status": status,
-                    "ziel": ZIELE[e["ziel"]],
+                    "ziel": f"{APPS_ORDNER}/{e['id']}" if e.get("typ") == "modul" else ZIELE[e["ziel"]],
+                    "typ": e.get("typ", "datei"),
                     "zurueck": bool(inst and inst.get("vorher")),
                 }
             )
@@ -244,6 +297,30 @@ def _schreiben(ziel: Path, daten: bytes) -> None:
     tmp = ziel.with_name(ziel.name + ".neu")
     tmp.write_bytes(daten)
     os.replace(tmp, ziel)
+
+
+def _modul_schreiben(ziel: Path, dateien: dict[str, bytes]) -> None:
+    """Alle Dateien erst in einen neuen Ordner schreiben, dann tauschen (alter Ordner wird zur Sicherung)."""
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    neu = ziel.with_name(ziel.name + ".neu")
+    bak = ziel.with_name(ziel.name + ".bak")
+    shutil.rmtree(neu, ignore_errors=True)
+    neu.mkdir()
+    for name, daten in dateien.items():
+        (neu / name).write_bytes(daten)
+    if ziel.exists():
+        shutil.rmtree(bak, ignore_errors=True)
+        os.replace(ziel, bak)
+    os.replace(neu, ziel)
+
+
+def _modul_zurueck(ziel: Path) -> bool:
+    bak = ziel.with_name(ziel.name + ".bak")
+    if not bak.exists():
+        return False
+    shutil.rmtree(ziel, ignore_errors=True)
+    os.replace(bak, ziel)
+    return True
 
 
 def _zuruecknehmen(ziel: Path) -> bool:

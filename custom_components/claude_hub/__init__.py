@@ -1,6 +1,8 @@
-"""Claude Hub: zentrale Übersicht aller eigenen Claude-Skripte (nur Anzeige, nur lesend).
+"""Claude Hub: Hülle für eigene Apps (Ugreen, Portal, Skripte …) aus einem eigenen Repo.
 
-Bei Standort Zuhause kann zusätzlich das Ugreen-NAS (nur lesend) eingebunden werden.
+Der Hub selbst ist nur die Verwaltung: Panel in der Seitenleiste, Update-Anzeige und die
+Karte "Apps", die einzelne Apps aus deinem Repo `claude_hub_apps` installiert und aktualisiert.
+Alles Eigene liegt in /config/claude_hub/apps/ und nicht in diesem Repo.
 """
 
 from pathlib import Path
@@ -9,22 +11,13 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.loader import async_get_integration
 
-from .const import (
-    CONF_HOST,
-    CONF_PASSWORD,
-    CONF_PORT,
-    CONF_STANDORT,
-    CONF_USERNAME,
-    DOMAIN,
-    STANDORT_ZUHAUSE,
-)
-from .portal import PortalSender, ws_registrieren
+from .apps import APPS_ORDNER, STATIC_URL as APPS_STATIC_URL, AppLader, HubApi
+from .apps import ws_registrieren as apps_ws_registrieren
+from .const import DOMAIN
 from .skripte_update import SkriptManager
 from .skripte_update import ws_registrieren as skripte_ws_registrieren
-from .ugreen import UgreenClient, UgreenCoordinator
 
 PLATFORMS = ["sensor"]
 PANEL_URL = "claude-hub"
@@ -35,8 +28,13 @@ STATIC_FLAG = f"{DOMAIN}_static"
 async def _panel_registrieren(hass: HomeAssistant) -> None:
     """Seitenleisten-Eintrag "Claude Hub" (nur für Administratoren)."""
     if not hass.data.get(STATIC_FLAG):
+        apps_dir = Path(hass.config.path(APPS_ORDNER))
+        await hass.async_add_executor_job(lambda: apps_dir.mkdir(parents=True, exist_ok=True))
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend" / "claude-hub-panel.js"), False)]
+            [
+                StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend" / "claude-hub-panel.js"), False),
+                StaticPathConfig(APPS_STATIC_URL, str(apps_dir), False),
+            ]
         )
         hass.data[STATIC_FLAG] = True
     integration = await async_get_integration(hass, DOMAIN)
@@ -54,52 +52,42 @@ async def _panel_registrieren(hass: HomeAssistant) -> None:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store = hass.data.setdefault(DOMAIN, {})
     await _panel_registrieren(hass)
-    ws_registrieren(hass)
-    if "portal" not in store:
-        sender = PortalSender(hass)
-        await sender.async_laden()
-        store["portal"] = sender
-        sender.async_neu_starten()
     skripte_ws_registrieren(hass)
-    if "skripte" not in store:
-        mgr = SkriptManager(hass)
-        await mgr.async_laden()
-        store["skripte"] = mgr
-        mgr.async_neu_starten()
-        if mgr.cfg["repo"]:
-            hass.async_create_task(mgr.async_pruefen())
-    d = entry.data
-    if d.get(CONF_STANDORT) == STANDORT_ZUHAUSE and d.get(CONF_HOST):
-        client = UgreenClient(
-            async_get_clientsession(hass),
-            d[CONF_HOST],
-            d.get(CONF_PORT, 9443),
-            d.get(CONF_USERNAME, ""),
-            d.get(CONF_PASSWORD, ""),
-        )
-        coord = UgreenCoordinator(hass, client)
-        await coord.async_refresh()  # kein Abbruch, wenn das NAS gerade aus ist
-        store[entry.entry_id] = coord
+    apps_ws_registrieren(hass)
+
+    mgr = SkriptManager(hass)
+    mgr.entry_id = entry.entry_id
+    await mgr.async_laden()
+    store["skripte"] = mgr
+    mgr.async_neu_starten()
+    if mgr.cfg["repo"]:
+        hass.async_create_task(mgr.async_pruefen())
+
+    # Sensor-Plattform zuerst: sie stellt den Apps die Funktion zum Anhängen von Sensoren bereit
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    integration = await async_get_integration(hass, DOMAIN)
+    lader = AppLader(hass, HubApi(hass, entry, store.get("add_sensor"), str(integration.version)))
+    store["apps"] = lader
+    await lader.async_starten()
+
     entry.async_on_unload(entry.add_update_listener(_neu_laden))
     return True
 
 
 async def _neu_laden(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Nach Änderung unter Konfigurieren den Hub neu laden (kein Neustart nötig)."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    daten = hass.data.get(DOMAIN, {})
+    lader = daten.pop("apps", None)
+    if lader is not None:
+        await lader.async_stoppen()
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         frontend.async_remove_panel(hass, PANEL_URL)
-        daten = hass.data.get(DOMAIN, {})
-        daten.pop(entry.entry_id, None)
-        sender = daten.pop("portal", None)
-        if sender is not None:
-            sender.async_stoppen()
         mgr = daten.pop("skripte", None)
         if mgr is not None:
             mgr.async_stoppen()
+        daten.pop("add_sensor", None)
     return ok

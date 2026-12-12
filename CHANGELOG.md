@@ -6,6 +6,13 @@ Schema: `HAUPT.NEU.FIX` (z. B. 0.2.1)
 - **HAUPT** (erste Zahl): Umbau, bei dem man die Integration neu einrichten muss.
 - Bis alles fertig und stabil läuft: 0.x. Danach 1.0.0.
 
+## 0.9.0 (2026-12-12)
+- Umbau: **Der Hub ist nur noch die Hülle.** Ugreen NAS und Portal sind keine eingebauten Teile mehr, sondern Apps im eigenen (privaten) Repo `claude_hub_apps`. Im öffentlichen Hub-Repo steht nichts Eigenes mehr.
+- Neu: **App-Lader.** Apps liegen in `/config/claude_hub/apps/<id>/` (Python-Paket mit `async_start`/`async_stop`, optional `panel.js` für eine Karte im Panel). Sie hängen ihre Sensoren über den Hub an, Geräte und Entity-IDs bleiben dabei gleich.
+- Neu: Die Karte "Apps" installiert und aktualisiert auch Apps mit mehreren Dateien (`"typ": "modul"` in der `manifest.json`). Nach einem Update lädt der Hub neu, ohne HA-Neustart. Zurückrollen geht auch hier.
+- Geändert: Die Einrichtung fragt nur noch den Standort. Das NAS und das Portal werden in den Karten der jeweiligen App eingetragen (nicht mehr unter "Konfigurieren"). Bestehende NAS-Zugangsdaten und Portal-Einstellungen werden von den Apps übernommen.
+- Hinweis zum Update: Nach dem Hub-Update fehlen NAS-Sensoren und Portal-Übertragung, bis die Apps "ugreen" und "portal" in der Karte "Apps" installiert sind.
+
 ## 0.8.0 (2026-12-12)
 - Neu: **Apps-Updates.** Neue Karte "Apps" im Panel: Eigene Skripte werden einzeln aus einem eigenen GitHub-Repo (`claude_hub_apps`, auch privat) installiert, aktualisiert und zurückgerollt, ohne die Integration zu ändern und ohne HA-Neustart. Repo, Branch und Token stehen nur auf dem HAOS.
 - Sicherheit: Es werden nur Dateien aus der `manifest.json` des Repos geladen, nur in feste Ordner (`/config/pyscript`, `/config/python_scripts`, `/config/claude_hub/skripte`), nur .py/.yaml/.yml/.json bis 512 KB, optional mit Prüfsumme. Vor dem Überschreiben wird eine Sicherung (.bak) angelegt. Nach einem pyscript-Update wird pyscript neu geladen.
