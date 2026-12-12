@@ -8,6 +8,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
     CONF_HOST,
+    CONF_NAS_NAME,
     CONF_PASSWORD,
     CONF_PORT,
     CONF_STANDORT,
@@ -33,12 +34,13 @@ async def _pruefe_nas(hass, daten: dict) -> tuple[dict, str]:
     )
     try:
         await client.login()
-        await client.get(ENDPOINTS["info"])
+        info = await client.get(ENDPOINTS["info"])
     except UgreenAuthError:
         return {"base": "auth"}, ""
     except UgreenError as err:
         _LOGGER.warning("Ugreen NAS Verbindung fehlgeschlagen: %r", err)
         return {"base": "cannot_connect"}, str(err)[:200]
+    daten[CONF_NAS_NAME] = str((info.get("common") or {}).get("nas_name") or "")
     return {}, ""
 
 
@@ -55,7 +57,7 @@ class ClaudeHubOptionsFlow(config_entries.OptionsFlow):
         detail = ""
         alt = self._entry.data
         if user_input is not None:
-            neu = {k: v for k, v in alt.items() if k not in (CONF_HOST, CONF_PORT, CONF_USERNAME, CONF_PASSWORD)}
+            neu = {k: v for k, v in alt.items() if k not in (CONF_HOST, CONF_PORT, CONF_USERNAME, CONF_PASSWORD, CONF_NAS_NAME)}
             if user_input.get(CONF_HOST):
                 if not user_input.get(CONF_PASSWORD) and user_input[CONF_HOST] == alt.get(CONF_HOST):
                     user_input[CONF_PASSWORD] = alt.get(CONF_PASSWORD, "")  # leer = altes Passwort behalten

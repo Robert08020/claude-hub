@@ -73,7 +73,7 @@ class ClaudeHubPanel extends HTMLElement {
           .filter((k) => /^disk\d+_t$/.test(k))
           .sort()
           .map((k) => ({
-            name: (this._hass.states[nasMap[k]]?.attributes?.friendly_name || k).replace(/^Ugreen\s*/, ""),
+            name: (this._hass.states[nasMap[k]]?.attributes?.friendly_name || k).replace(/^.*?Ugreen\s+/i, ""),
             wert: this._fmt(nasMap[k], "°C"),
           })),
       };
@@ -171,7 +171,7 @@ class ClaudeHubPanel extends HTMLElement {
         h1 { margin:0 0 4px; font-size:26px; font-weight:500; }
         .sub { color:var(--secondary-text-color); font-size:13px; margin:4px 0; }
         .wrap { max-width:1100px; margin:0 auto; }
-        .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(${this._narrow ? "260px" : "340px"},1fr)); gap:16px; margin-top:16px; }
+        .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(${this._narrow ? "260px" : "340px"},1fr)); gap:16px; margin-top:16px; align-items:start; }
         .card { background:var(--card-background-color); border-radius:12px; padding:16px; box-shadow:var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.3)); }
         .ct { display:flex; justify-content:space-between; align-items:center; font-size:18px; font-weight:500; gap:8px; }
         .pill { font-size:12px; padding:2px 10px; border-radius:12px; background:var(--divider-color); color:var(--primary-text-color); }

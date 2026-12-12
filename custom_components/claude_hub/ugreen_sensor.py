@@ -4,7 +4,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import CONF_NAS_NAME, DOMAIN
 from .ugreen import UGREEN_VERSION
 
 GB = 1024 ** 3
@@ -12,11 +12,17 @@ USED_KEYS = ("used", "used_size", "used_space", "used_capacity", "usage")
 TOTAL_KEYS = ("total", "size", "total_size", "total_space", "capacity")
 
 
-def _device_info(entry, sw_version=None):
+def _nas_name(entry, coord):
+    """Gerätename = Name des NAS (wie früher), sonst gespeicherter Name, sonst "Ugreen NAS"."""
+    name = (((coord.data or {}).get("info") or {}).get("common") or {}).get("nas_name")
+    return name or entry.data.get(CONF_NAS_NAME) or "Ugreen NAS"
+
+
+def _device_info(entry, coord, sw_version=None):
     """Eine gemeinsame Geräteinfo für alle NAS-Sensoren und die Geräte-Karte."""
     info = {
         "identifiers": {(DOMAIN, f"{entry.entry_id}_ugreen")},
-        "name": "Ugreen NAS",
+        "name": _nas_name(entry, coord),
         "manufacturer": "Ugreen",
         "model": f"DXP2800 · Ugreen-Modul v{UGREEN_VERSION}",
         "configuration_url": f"https://{entry.data['host']}:{entry.data['port']}",
@@ -104,7 +110,7 @@ def async_setup_ugreen(hass, entry, coord, add):
         """UGOS-Version in die Geräte-Karte schreiben, sobald das NAS sie liefert."""
         ver = ((coord.data or {}).get("info") or {}).get("common", {}).get("system_version")
         dr.async_get(hass).async_get_or_create(
-            config_entry_id=entry.entry_id, **_device_info(entry, f"UGOS {ver}" if ver else None))
+            config_entry_id=entry.entry_id, **_device_info(entry, coord, f"UGOS {ver}" if ver else None))
 
     add_disks()
     update_device_card()
@@ -122,7 +128,7 @@ class Sens(CoordinatorEntity, SensorEntity):
         self._attr_device_class = dclass
         if unit:
             self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_device_info = _device_info(entry)
+        self._attr_device_info = _device_info(entry, coord)
 
     @property
     def native_value(self):
@@ -140,7 +146,7 @@ class Status(CoordinatorEntity, SensorEntity):
     def __init__(self, coord, entry):
         super().__init__(coord)
         self._attr_unique_id = f"{entry.entry_id}_ugreen_status"
-        self._attr_device_info = _device_info(entry)
+        self._attr_device_info = _device_info(entry, coord)
 
     @property
     def available(self):

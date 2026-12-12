@@ -6,6 +6,10 @@ Schema: `HAUPT.NEU.FIX` (z. B. 0.2.1)
 - **HAUPT** (erste Zahl): Umbau, bei dem man die Integration neu einrichten muss.
 - Bis alles fertig und stabil läuft: 0.x. Danach 1.0.0.
 
+## 0.6.2 (2026-12-12)
+- Fix: Das NAS-Gerät trägt wieder den Namen des NAS (nicht fest "Ugreen NAS"). Dadurch heißen die Sensoren wieder wie früher (z. B. `sensor.dreiers_welt_ugreen_cpu_auslastung`) und bestehende Dashboards passen.
+- Fix: Plattennamen im Panel ohne überflüssiges Präfix; Karte "Hub-Update" richtet sich oben aus.
+
 ## 0.6.1 (2026-12-12)
 - Fix: Rückfall-Übersetzung `translations/en.json` (gleiche deutschen Texte), damit Feldnamen und Beschreibungen im Konfigurieren-Dialog erscheinen.
 

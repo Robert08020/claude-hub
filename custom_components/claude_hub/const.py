@@ -11,6 +11,7 @@ CONF_HOST = "host"
 CONF_PORT = "port"
 CONF_USERNAME = "username"
 CONF_PASSWORD = "password"
+CONF_NAS_NAME = "nas_name"  # Gerätename des NAS (kommt vom NAS selbst), bestimmt die Sensor-Namen
 
 # Schlüssel -> Anzeigename (Schlüssel stehen auch in skripte.json bei "standorte")
 STANDORTE = {
