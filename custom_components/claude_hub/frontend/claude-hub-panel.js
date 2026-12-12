@@ -179,6 +179,10 @@ class ClaudeHubPanel extends HTMLElement {
         .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin:10px 0; font-size:14px; }
         .grid2 > div:nth-child(odd) { color:var(--secondary-text-color); }
         .btns { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+        input[type=text], input[type=password], textarea { width:100%; box-sizing:border-box; margin:4px 0 10px; padding:8px; border-radius:8px; border:1px solid var(--divider-color); background:var(--secondary-background-color); color:var(--primary-text-color); font:inherit; font-size:14px; }
+        label { font-size:13px; color:var(--secondary-text-color); }
+        .row { display:flex; gap:8px; }
+        .row input { flex:1; }
         button, .btn { cursor:pointer; border:1px solid var(--divider-color); background:transparent; color:var(--primary-text-color); padding:8px 14px; border-radius:8px; font-size:14px; text-decoration:none; }
         button.pri { background:var(--primary-color); color:var(--text-primary-color,#fff); border-color:var(--primary-color); }
         button:disabled { opacity:.5; cursor:default; }
@@ -194,11 +198,114 @@ class ClaudeHubPanel extends HTMLElement {
             ${m.msg ? `<div class="msg">${esc(m.msg)} <button data-act="restart">Jetzt neu starten</button></div>` : ""}
             <div class="btns"><button data-act="settings">Einstellungen</button></div>
           </div>
+          <div id="portalslot"></div>
           ${nasHtml}
           ${skriptHtml}
         </div>
         ${!m.nas && !m.skripte.length ? `<div class="sub" style="margin-top:16px">Noch keine Skripte. Eigene Skripte stehen in /config/claude_hub_skripte.json, das NAS trägst du unter „Einstellungen“ ein (nur Standort Zuhause).</div>` : ""}
       </div>`;
+    this.shadowRoot.getElementById("portalslot").appendChild(this._portalEl());
+  }
+
+  // ---- Portal-Formular: eigenes, dauerhaftes Element (wird bei Neuzeichnen nicht geleert) ----
+  _portalEl() {
+    if (this._pEl) return this._pEl;
+    const el = document.createElement("div");
+    el.className = "card";
+    el.innerHTML = `
+      <div class="ct"><span>Portal</span><span class="pill" id="p-pill">…</span></div>
+      <div class="sub">Sendet die gewählten Sensoren an dein Portal und führt dessen Befehle nur für diese Sensoren aus. Alles bleibt auf diesem Home Assistant gespeichert.</div>
+      <label>Portal-Adresse (https://…)</label>
+      <input type="text" id="p-url" placeholder="https://portal.example.de" autocomplete="off">
+      <label>API-Key</label>
+      <input type="password" id="p-key" placeholder="" autocomplete="new-password">
+      <label>Sensoren (eine Entity-ID pro Zeile)</label>
+      <textarea id="p-ents" rows="6" spellcheck="false"></textarea>
+      <div class="row">
+        <input type="text" id="p-add" list="p-list" placeholder="Sensor suchen und hinzufügen" autocomplete="off">
+        <button id="p-addbtn">Hinzufügen</button>
+      </div>
+      <datalist id="p-list"></datalist>
+      <label><input type="checkbox" id="p-aktiv"> Senden aktiv</label>
+      <div class="btns">
+        <button class="pri" id="p-save">Speichern</button>
+        <button id="p-send">Jetzt senden</button>
+      </div>
+      <div class="msg" id="p-msg" style="display:none"></div>`;
+    const q = (id) => el.querySelector(id);
+    q("#p-addbtn").addEventListener("click", () => {
+      const v = q("#p-add").value.trim();
+      const t = q("#p-ents");
+      if (v && !t.value.split(/\s+/).includes(v)) t.value = (t.value.trim() + "\n" + v).trim();
+      q("#p-add").value = "";
+    });
+    q("#p-save").addEventListener("click", () => this._portalSpeichern());
+    q("#p-send").addEventListener("click", () => this._portalSenden());
+    this._pEl = el;
+    this._portalLaden();
+    return el;
+  }
+
+  _portalMsg(text, bad) {
+    const m = this._pEl.querySelector("#p-msg");
+    m.style.display = text ? "block" : "none";
+    m.textContent = text || "";
+    m.style.background = bad ? "#c62828" : "";
+    m.style.color = bad ? "#fff" : "";
+  }
+
+  _portalZeigen(d) {
+    const q = (id) => this._pEl.querySelector(id);
+    if (!d) return;
+    q("#p-url").value = d.url || "";
+    q("#p-key").value = "";
+    q("#p-key").placeholder = d.key_gesetzt ? "gespeichert – leer lassen zum Behalten" : "API-Key eintragen";
+    q("#p-ents").value = (d.entities || []).join("\n");
+    q("#p-aktiv").checked = !!d.aktiv;
+    const pill = q("#p-pill");
+    pill.className = "pill " + (!d.aktiv ? "" : d.fehler ? "bad" : d.letzte_ok ? "ok" : "");
+    pill.textContent = !d.aktiv ? "aus" : d.fehler ? "Fehler" : d.letzte_ok ? "ok" : "wartet";
+    const teile = [];
+    if (d.letzte_ok) teile.push("Letzte Übertragung: " + new Date(d.letzte_ok).toLocaleString("de-DE"));
+    if (d.fehler) teile.push("Fehler: " + d.fehler);
+    if (d.befehle) teile.push(d.befehle + " Befehl(e) ausgeführt");
+    this._portalMsg(teile.join(" · "), !!d.fehler);
+  }
+
+  async _portalLaden() {
+    try {
+      const ids = Object.keys(this._hass.states);
+      const dl = this._pEl.querySelector("#p-list");
+      dl.innerHTML = ids.sort().map((i) => `<option value="${esc(i)}"></option>`).join("");
+      this._portalZeigen(await this._hass.callWS({ type: "claude_hub/portal_get" }));
+    } catch (_e) {
+      this._portalMsg("Portal-Funktion nicht erreichbar. Nach dem Update Home Assistant neu starten.", true);
+    }
+  }
+
+  async _portalSpeichern() {
+    const q = (id) => this._pEl.querySelector(id);
+    try {
+      const d = await this._hass.callWS({
+        type: "claude_hub/portal_set",
+        url: q("#p-url").value,
+        api_key: q("#p-key").value,
+        entities: q("#p-ents").value.split(/\s+/).filter(Boolean),
+        aktiv: q("#p-aktiv").checked,
+      });
+      this._portalZeigen(d);
+    } catch (e) {
+      this._portalMsg(e.message || "Speichern fehlgeschlagen", true);
+    }
+  }
+
+  async _portalSenden() {
+    this._portalMsg("Sende …");
+    try {
+      this._portalZeigen(await this._hass.callWS({ type: "claude_hub/portal_send" }));
+    } catch (e) {
+      this._portalMsg(e.message || "Senden fehlgeschlagen", true);
+    }
   }
 }
 

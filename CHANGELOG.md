@@ -6,6 +6,11 @@ Schema: `HAUPT.NEU.FIX` (z. B. 0.2.1)
 - **HAUPT** (erste Zahl): Umbau, bei dem man die Integration neu einrichten muss.
 - Bis alles fertig und stabil läuft: 0.x. Danach 1.0.0.
 
+## 0.7.0 (2026-12-12)
+- Neu: **Portal-Anbindung** mit Formular im Panel (Karte "Portal"): Portal-Adresse (https), API-Key und Liste der Sensoren werden direkt eingegeben und nur auf dem Home Assistant gespeichert (`.storage/claude_hub_portal`), nichts davon im Repo.
+- Neu: Der Hub sendet die gewählten Sensoren bei jeder Änderung und alle 5 Minuten (Werte plus Zustandswechsel mit Uhrzeit, bei Ausfall des Portals wird nachgesendet) und holt Befehle des Portals ab. Befehle werden nur für Sensoren aus der eigenen Liste ausgeführt.
+- Ersetzt das bisherige pyscript `portal_sync.py` (gleiches Protokoll, Portal bleibt unverändert).
+
 ## 0.6.2 (2026-12-12)
 - Fix: Das NAS-Gerät trägt wieder den Namen des NAS (nicht fest "Ugreen NAS"). Dadurch heißen die Sensoren wieder wie früher (Schema `sensor.<nas-name>_ugreen_cpu_auslastung`) und bestehende Dashboards passen.
 - Fix: Plattennamen im Panel ohne überflüssiges Präfix; Karte "Hub-Update" richtet sich oben aus.

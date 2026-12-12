@@ -21,6 +21,7 @@ from .const import (
     DOMAIN,
     STANDORT_ZUHAUSE,
 )
+from .portal import PortalSender, ws_registrieren
 from .ugreen import UgreenClient, UgreenCoordinator
 
 PLATFORMS = ["sensor"]
@@ -51,6 +52,12 @@ async def _panel_registrieren(hass: HomeAssistant) -> None:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store = hass.data.setdefault(DOMAIN, {})
     await _panel_registrieren(hass)
+    ws_registrieren(hass)
+    if "portal" not in store:
+        sender = PortalSender(hass)
+        await sender.async_laden()
+        store["portal"] = sender
+        sender.async_neu_starten()
     d = entry.data
     if d.get(CONF_STANDORT) == STANDORT_ZUHAUSE and d.get(CONF_HOST):
         client = UgreenClient(
@@ -77,5 +84,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         frontend.async_remove_panel(hass, PANEL_URL)
-        hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+        daten = hass.data.get(DOMAIN, {})
+        daten.pop(entry.entry_id, None)
+        sender = daten.pop("portal", None)
+        if sender is not None:
+            sender.async_stoppen()
     return ok
