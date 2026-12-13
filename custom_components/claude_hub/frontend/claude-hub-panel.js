@@ -371,7 +371,7 @@ class ClaudeHubPanel extends HTMLElement {
     q("#a-check").addEventListener("click", () => this._appsRuf("claude_hub/skripte_pruefen", {}));
     q("#a-list").addEventListener("click", (e) => {
       const b = e.target.closest("[data-app]");
-      if (b) this._appsRuf(b.dataset.app === "zurueck" ? "claude_hub/skripte_zurueck" : "claude_hub/skripte_install", { id: b.dataset.id }, true);
+      if (b) this._appsRuf(b.dataset.app === "zurueck" ? "claude_hub/skripte_zurueck" : "claude_hub/skripte_install", { app: b.dataset.id }, true);
     });
     this._aEl = el;
     this._appsRuf("claude_hub/skripte_get", {});

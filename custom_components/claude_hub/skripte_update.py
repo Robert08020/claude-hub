@@ -126,7 +126,7 @@ class SkriptManager:
                 if r.status in (401, 403):
                     raise ValueError("GitHub: Token ungültig oder ohne Zugriff.")
                 if r.status == 404:
-                    raise ValueError(f"GitHub: '{pfad}' nicht gefunden (Repo, Branch oder Token prüfen).")
+                    raise ValueError(await self._erklaere_404(pfad, kopf))
                 if r.status != 200:
                     raise ValueError(f"GitHub antwortet mit Status {r.status}.")
                 daten = await r.content.read(MAX_BYTES + 1)
@@ -135,6 +135,28 @@ class SkriptManager:
         if len(daten) > MAX_BYTES:
             raise ValueError(f"'{pfad}' ist zu groß.")
         return daten
+
+    async def _erklaere_404(self, pfad: str, kopf: dict) -> str:
+        """Bei 404 genauer sagen, woran es liegt: Repo nicht sichtbar, Branch falsch oder Datei fehlt."""
+        c = self.cfg
+        sitzung = async_get_clientsession(self.hass)
+        zeitlimit = ClientTimeout(total=15)
+        mit = "mit Token" if c["token"] else "ohne Token"
+        try:
+            async with sitzung.get(f"https://api.github.com/repos/{c['repo']}", headers=kopf, timeout=zeitlimit) as r:
+                if r.status != 200:
+                    return (
+                        f"GitHub findet das Repo '{c['repo']}' nicht ({mit}). Bei einem privaten Repo fehlt dem Token der "
+                        "Zugriff: Repository access muss dieses Repo enthalten, Contents auf Read-only, Resource owner = dein Konto."
+                    )
+            async with sitzung.get(
+                f"https://api.github.com/repos/{c['repo']}/branches/{quote(c['branch'])}", headers=kopf, timeout=zeitlimit
+            ) as r:
+                if r.status != 200:
+                    return f"Repo gefunden, aber den Branch '{c['branch']}' gibt es nicht."
+        except (ClientError, TimeoutError):
+            pass
+        return f"Repo und Branch gefunden, aber '{pfad}' liegt nicht im Hauptordner des Repos."
 
     # ---- Prüfen -----------------------------------------------------------
     async def async_pruefen(self) -> None:
@@ -383,18 +405,19 @@ async def _ws_pruefen(hass, connection, msg):
     await _antwort(hass, connection, msg, lambda m: m.async_pruefen())
 
 
-@websocket_api.websocket_command({vol.Required("type"): "claude_hub/skripte_install", vol.Required("id"): str})
+# Achtung: "id" ist in HA-Websocket-Nachrichten die laufende Nummer, deshalb heißt das Feld "app"
+@websocket_api.websocket_command({vol.Required("type"): "claude_hub/skripte_install", vol.Required("app"): str})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def _ws_install(hass, connection, msg):
-    await _antwort(hass, connection, msg, lambda m: m.async_installieren(msg["id"]))
+    await _antwort(hass, connection, msg, lambda m: m.async_installieren(msg["app"]))
 
 
-@websocket_api.websocket_command({vol.Required("type"): "claude_hub/skripte_zurueck", vol.Required("id"): str})
+@websocket_api.websocket_command({vol.Required("type"): "claude_hub/skripte_zurueck", vol.Required("app"): str})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def _ws_zurueck(hass, connection, msg):
-    await _antwort(hass, connection, msg, lambda m: m.async_zurueck(msg["id"]))
+    await _antwort(hass, connection, msg, lambda m: m.async_zurueck(msg["app"]))
 
 
 def ws_registrieren(hass: HomeAssistant) -> None:

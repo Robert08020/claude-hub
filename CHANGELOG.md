@@ -6,6 +6,12 @@ Schema: `HAUPT.NEU.FIX` (z. B. 0.2.1)
 - **HAUPT** (erste Zahl): Umbau, bei dem man die Integration neu einrichten muss.
 - Bis alles fertig und stabil läuft: 0.x. Danach 1.0.0.
 
+## 0.10.6 (2026-12-13)
+- Fix: Installieren, Aktualisieren und Zurückrollen einer App brachen mit "expected str at 'id'. Got 47" ab, weil das Feld `id` in Home-Assistant-Websocket-Nachrichten die laufende Nummer ist. Das Feld heißt jetzt `app`.
+
+## 0.10.5 (2026-12-13)
+- Geändert: Bei "nicht gefunden" erklärt der Hub jetzt, woran es liegt: Repo nicht sichtbar (Token ohne Zugriff), Branch falsch oder Datei nicht im Hauptordner.
+
 ## 0.10.4 (2026-12-13)
 - Neu: Jede App-Karte hat einen Kopf vom Hub: Name, darunter "Version x" bzw. "Version x → Update y", rechts die Pille "Aktuell" (grün) oder "Update möglich" (gelb). Der Betriebszustand der App (z. B. NAS online, Portal ok) steht darunter im Inhalt der Karte.
 
