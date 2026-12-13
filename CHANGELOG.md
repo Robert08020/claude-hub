@@ -6,6 +6,24 @@ Schema: `HAUPT.NEU.FIX` (z. B. 0.2.1)
 - **HAUPT** (erste Zahl): Umbau, bei dem man die Integration neu einrichten muss.
 - Bis alles fertig und stabil läuft: 0.x. Danach 1.0.0.
 
+## 0.10.4 (2026-12-13)
+- Neu: Jede App-Karte hat einen Kopf vom Hub: Name, darunter "Version x" bzw. "Version x → Update y", rechts die Pille "Aktuell" (grün) oder "Update möglich" (gelb). Der Betriebszustand der App (z. B. NAS online, Portal ok) steht darunter im Inhalt der Karte.
+
+## 0.10.3 (2026-12-13)
+- Geändert: Die Karte "Hub-Update" erscheint nur noch, wenn ein Update verfügbar ist (mit Hinweis "Update verfügbar" hinter dem Titel und dem Installieren-Knopf). Ist der Hub aktuell, fehlt die Karte. Der Hinweis steht auch oben in der Status-Liste.
+
+## 0.10.2 (2026-12-13)
+- Neu: In der Karte "Hub-Update" steht hinter dem Titel ein Hinweis: "Update verfügbar" (gelb) oder "aktuell" (grün).
+
+## 0.10.1 (2026-12-13)
+- Geändert: Der Knopf "Einstellungen" steht jetzt rechts neben den Registerkarten (nicht mehr in der Karte "Hub-Update").
+
+## 0.10.0 (2026-12-13)
+- Neu: **Modernes Panel** mit Registerkarten (Übersicht, Apps, Diagnose), Status-Anzeige oben ("Alles in Ordnung", "Hinweis", "Fehler" mit Liste der Gründe), Badge mit Anzahl verfügbarer App-Updates, Menüknopf auf dem Handy und passenden Status-Farben in hellem und dunklem Design.
+- Neu: **Diagnose** mit Zusammenfassung (Versionen, Repo-Status, Apps mit Fehlern) und Knopf "Diagnose kopieren". Enthält nie Passwörter oder Token.
+- Neu: Icon für HA und HACS (`brand/icon.png`), Mindestversion Home Assistant 2024.7 in `hacs.json`, neue `README.md` mit Installation, App-Aufbau und Sicherheit.
+- Geändert: Die Karte "Apps" liegt im eigenen Tab, die Oberflächen der Apps in der Übersicht.
+
 ## 0.9.1 (2026-12-12)
 - Fix: In der Karte "Apps" wird auch die ganze GitHub-Adresse (`https://github.com/name/repo`) als Repo akzeptiert und automatisch auf `name/repo` gekürzt.
 
